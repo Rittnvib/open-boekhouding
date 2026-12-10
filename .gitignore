@@ -1,0 +1,9 @@
+# Your own bookkeeping data. Never commit these.
+Data/
+Invoices/
+Drop invoices here/
+Voor de boekhouder/
+keys.json
+*.env
+.DS_Store
+node_modules/
