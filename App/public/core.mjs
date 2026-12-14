@@ -11,7 +11,11 @@ export const CAT_NL = { 'Software & hosting': 'Software & hosting', Advertising:
 export const catLabel = (c) => CAT_NL[c] || c || '';
 
 export const round = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-export const money = (n) => { n = round(n || 0); return (n < 0 ? '-' : '') + new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(Math.abs(n)).replace(/\u00a0|\u202f/g, ' '); };
+// In the browser the eye button sets view.hide: then every amount shows as stars. The server never sets it.
+export const view = { hide: false };
+export const MASK = '€ ****';
+export const money = (n) => view.hide ? MASK : moneyRaw(n);
+export const moneyRaw = (n) => { n = round(n || 0); return (n < 0 ? '-' : '') + new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(Math.abs(n)).replace(/\u00a0|\u202f/g, ' '); };
 export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const niceDate = (iso, lang = 'nl-BE') => iso ? new Date(iso + 'T12:00:00').toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -53,7 +57,7 @@ export function nextNumber(data, date) {
 
 // ---------- files ----------
 export const cleanName = (s) => String(s || '').normalize('NFC').replace(/[^\p{L}\p{N} .]+/gu, '-').replace(/-+/g, '-').replace(/\s+/g, ' ').replace(/(^[-. ]+|[-. ]+$)/g, '').slice(0, 80).replace(/[-. ]+$/, '');
-// 2026-10-02_IN_2026-002_Klant_Website_1800.00EUR  /  2026-11-27_UIT_Software abonnement_21.78EUR
+// 2026-03-15_IN_2026-001_Klant_Website_1200.00EUR  /  2026-03-20_UIT_Software abonnement_19.99EUR
 export function fileName(kind, o) {
   const amt = Math.abs(kind === 'IN' ? invoiceTotal(o) : o.amount).toFixed(2);
   const parts = kind === 'IN' ? [o.number, o.clientName, invoiceWhat(o)] : [o.what];
@@ -79,56 +83,7 @@ export function totals(data, year) {
   return { income, expenses, profit: round(income - expenses), open, months, deductible, socialPaid };
 }
 
-// ---------- taxes (Belgian self-employed, main occupation) ----------
-// ESTIMATES ONLY. Check the amounts every year (FOD Financiën, your social insurance fund) and update TAX.
-const BR = [[16720, 0.25], [29510, 0.40], [51070, 0.45], [Infinity, 0.50]];
-const BASE = { rate: 0.205, fee: 0.0395, studentFree: 8687.04, primoMin: 8972.07, normMin: 17374.08, flatMax: 6070, vat: 25000 };
-export const TAX = {
-  2026: { ...BASE, taxFree: 11550, dedPct: 0, dedMax: 0 },
-  2027: { ...BASE, taxFree: 11650, dedPct: 0.10, dedMax: 620 },
-};
-// Your own situation, from Settings: status ('primo' = first 4 years, 'normal', 'student'), other wage income, VAT limit (lower if you start mid-year).
-const taxFor = (y) => TAX[y] || TAX[Math.max(...Object.keys(TAX).map(Number))]; // unknown year → latest known amounts
-let P = { status: 'primo', wage: 0, vatLimit: 0 };
-export const setProfile = (s = {}) => { P = { status: ['primo', 'normal', 'student'].includes(s.taxStatus) ? s.taxStatus : 'primo', wage: Number(s.otherWage) || 0, vatLimit: Number(s.vatLimit) || 0 }; };
-export function contributions(year, N) {
-  const t = taxFor(year); const ann = Math.max(0, N); let s = 0;
-  for (let q = 0; q < 4; q++) {
-    let b;
-    if (P.status === 'student') b = ann < t.studentFree ? 0 : ann >= t.normMin ? ann : ann - t.studentFree;
-    else b = Math.max(ann, P.status === 'primo' ? t.primoMin : t.normMin);
-    s += b * t.rate / 4;
-  }
-  return round(s * (1 + t.fee));
-}
-export function incomeTax(year, N) {
-  const t = taxFor(year); const base = Math.max(0, N - Math.min(t.dedMax, N * t.dedPct)) + P.wage * 0.7;
-  let tax = 0, from = 0; for (const [to, r] of BR) { if (base > from) tax += (Math.min(base, to) - from) * r; from = to; }
-  return round(Math.max(0, tax - t.taxFree * 0.25) * 1.08);
-}
-// What a year costs, given all income and the deductible costs without social contributions.
-export function forecast(year, revenue, realCosts) {
-  const t = taxFor(year); if (!t) return null;
-  let best = null;
-  for (const method of ['flat', 'real']) {
-    let L = 0, N = 0;
-    for (let k = 0; k < 80; k++) {
-      N = Math.max(0, revenue - L - (method === 'flat' ? Math.min(t.flatMax, 0.3 * Math.max(0, revenue - L)) : realCosts));
-      L = contributions(year, N);
-    }
-    const r = { method, N: round(N), social: L, tax: incomeTax(year, N) };
-    if (!best || r.social + r.tax < best.social + best.tax) best = r;
-  }
-  const limit = P.vatLimit || t.vat; best.vatRoom = round(limit - revenue); best.vatLimit = limit; return best;
-}
-// How much extra can be invoiced before social contributions go up.
-export function freeRoom(year, revenue, realCosts) {
-  const base = forecast(year, revenue, realCosts); if (!base) return 0;
-  if (base.social > forecast(year, 0, 0).social + 0.01) return 0;
-  let lo = 0, hi = 100000;
-  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (forecast(year, revenue + m, realCosts).social <= base.social + 0.01) lo = m; else hi = m; }
-  return Math.floor(lo);
-}
+// ---------- taxes: see tax.mjs ----------
 export function euQuarter(data, q) {
   const rows = {};
   for (const i of data.invoices) {
@@ -196,7 +151,7 @@ export const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replac
 const days = (a, b) => Math.round((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
 export const daysBetween = days;
 const squash = (v) => norm(v).replace(/[^a-z0-9]/g, '');
-const WEAK = new Set('betaling payment website instituto studio salon hair concept media kapper factuur invoice maandelijks abonnement boek stripe'.split(' '));
+const WEAK = new Set('betaling payment website studio salon kapper factuur invoice maandelijks abonnement boek stripe'.split(' '));
 const words = (v) => norm(v).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !WEAK.has(w) && !/^\d+$/.test(w));
 export const txText = (tx) => norm(`${tx.name} ${tx.info}`);
 const clientHit = (data, i, text) => { const c = data.clients.find((x) => x.id === i.clientId); if (!c) return false; const w = words(`${c.name} ${c.company}`); return (c.bankNames || []).some((n) => n && text.includes(n)) || w.some((x) => new RegExp(`\\b${x}\\b`).test(text)); };

@@ -1,9 +1,10 @@
 import * as C from '/core.mjs';
+import * as T from '/tax.mjs';
 const { money, niceDate } = C;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
-let S, year, seen, lastPage = '', ui = { inv: null, exp: null, bank: 'open', todo: 'open', limit: {}, month: null, cur: null, after: null };
+let S, year, seen, lastPage = '', rollKey = '', rollNext = false, ui = { inv: null, exp: null, bank: 'open', todo: 'open', limit: {}, month: null, cur: null, after: null };
 const dlg = $('#dlg');
 const COUNTRIES = { PT: 'Portugal', NL: 'Nederland', FR: 'Frankrijk', DE: 'Duitsland', LU: 'Luxemburg', ES: 'Spanje', IT: 'Italië', IE: 'Ierland', AT: 'Oostenrijk', PL: 'Polen', SE: 'Zweden', DK: 'Denemarken', FI: 'Finland', CZ: 'Tsjechië', GR: 'Griekenland', RO: 'Roemenië', HU: 'Hongarije', BG: 'Bulgarije', HR: 'Kroatië', SI: 'Slovenië', SK: 'Slowakije', EE: 'Estland', LV: 'Letland', LT: 'Litouwen', MT: 'Malta', CY: 'Cyprus' };
 const WORLD = { GB: 'Verenigd Koninkrijk', CH: 'Zwitserland', US: 'Verenigde Staten', BR: 'Brazilië', AE: 'Verenigde Arabische Emiraten', CA: 'Canada', NO: 'Noorwegen' };
@@ -11,6 +12,8 @@ const LANGS = [['nl', 'Nederlands'], ['en', 'Engels'], ['pt', 'Portugees'], ['fr
 const MS = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 const MF = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 const ICON = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
@@ -22,7 +25,7 @@ async function api(name, body, raw) {
   catch { throw new Error('De app draait niet. Start de app opnieuw (zie README).'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Er ging iets mis.'); return j;
 }
-async function refresh() { const r = await fetch('/api/state').catch(() => null); if (r?.ok) { S = await r.json(); seen = S.rev; C.setProfile(S.settings); } }
+async function refresh() { const r = await fetch('/api/state').catch(() => null); if (r?.ok) { S = await r.json(); seen = S.rev; } }
 const bizName = () => S.settings.company || S.settings.name || 'Mijn zaak';
 const initials = () => bizName().split(/\s+/).map((w) => w[0] || '').join('').slice(0, 2).toUpperCase();
 const logoTag = (size = 28) => S.has.logo ? `<img src="/brand-logo" alt="" style="width:${size}px;height:${size}px;border-radius:8px;object-fit:contain">` : `<span style="width:${size}px;height:${size}px;border-radius:8px;display:inline-grid;place-items:center;font-size:${Math.round(size * 0.42)}px;font-weight:800;color:#04122e;background:linear-gradient(180deg,#d6e8ff,#5b8cff)">${esc(initials())}</span>`;
@@ -119,11 +122,37 @@ function render() {
   const fresh = page !== lastPage; lastPage = page;
   $('#app').innerHTML = `<header class="topbar"><a class="brand" href="#home">${logoTag()}<span>${esc(bizName())}</span></a>
     <nav class="links">${NAV.map(([k, l]) => `<a href="#${k}" class="${k === cur ? 'on' : ''}">${l}${n[k] ? `<span class="n ${k === 'expenses' ? 'blue' : ''}">${n[k]}</span>` : ''}</a>`).join('')}</nav>
-    <div class="end"><a class="icon ${cur === 'settings' ? 'on' : ''}" href="#settings" title="Instellingen" aria-label="Instellingen">${ICON.gear}</a><a class="btn pri sm" href="#make" style="padding:10px 16px">Nieuwe factuur</a></div></header><main class="${fresh ? 'anim' : ''}"></main>`;
+    <div class="end"><button class="icon ${C.view.hide ? 'on' : ''}" data-a="hide" title="${C.view.hide ? 'Bedragen tonen' : 'Bedragen verbergen'} (toets H)" aria-label="${C.view.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}" aria-pressed="${C.view.hide}">${C.view.hide ? ICON.eyeOff : ICON.eye}</button><a class="icon ${cur === 'settings' ? 'on' : ''}" href="#settings" title="Instellingen" aria-label="Instellingen">${ICON.gear}</a><a class="btn pri sm" href="#make" style="padding:10px 16px">Nieuwe factuur</a></div></header><main class="${fresh ? 'anim' : ''}"></main>`;
   const m = $('main'); (PAGES[page] || PAGES.home)(m, arg);
+  const key = [page, arg, year, ui.month, ui.ty].join('|'); if (key !== rollKey || rollNext) { rollKey = key; rollNext = false; roll(m); }
   document.title = ({ settings: 'Instellingen', bank: 'Bank' }[cur] || NAV.find((x) => x[0] === cur)?.[1] || 'Overzicht') + ' – ' + bizName();
 }
 const PAGES = {};
+// ---------- bedragen verbergen en laten rollen ----------
+try { C.view.hide = localStorage.getItem('ob-hide') === '1'; } catch {}
+document.body.classList.toggle('hide', C.view.hide);
+// Real amounts for things that leave the app (mails), also when they are hidden on screen.
+const raw = (f) => { const h = C.view.hide; C.view.hide = false; try { return f(); } finally { C.view.hide = h; } };
+const NUM = /^-?(€ ?)?-?\d{1,3}(\.\d{3})*(,\d+)?( ?%)?$/;
+// The big amounts roll into place like a counter when you open a page.
+function roll(root) {
+  if (C.view.hide || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const hits = []; let t;
+  while ((t = w.nextNode()) && hits.length < 14) {
+    const el = t.parentElement, txt = t.nodeValue.trim();
+    if (!el || el.childNodes.length !== 1 || !NUM.test(txt) || !/\d/.test(txt) || el.closest('svg,option,button,.tip,dialog,input,select,textarea')) continue;
+    if (parseFloat(getComputedStyle(el).fontSize) < 19 || !el.getClientRects().length) continue;
+    hits.push([el, txt]);
+  }
+  hits.forEach(([el, txt], k) => {
+    const cs = getComputedStyle(el), grad = cs.webkitBackgroundClip === 'text' || cs.backgroundClip === 'text' ? cs.backgroundImage : '';
+    let d = 0; const cell = grad ? ` style="background-image:${grad.replace(/"/g, "'")};-webkit-background-clip:text;background-clip:text;color:transparent"` : '';
+    el.innerHTML = [...txt].map((ch) => /\d/.test(ch) ? `<span class="od"><span class="odz">${ch}</span><span class="odr" style="--n:${10 + Number(ch)};--t:${k * 70 + d++ * 45}ms">${[...'01234567890123456789'].map((x) => `<span${cell}>${x}</span>`).join('')}</span></span>` : grad ? `<span${cell}>${esc(ch)}</span>` : esc(ch)).join('');
+    el.classList.add('rolling'); if (grad) el.classList.add('rollg'); el.setAttribute('aria-label', txt);
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('go')));
+    setTimeout(() => { if (el.isConnected && el.classList.contains('rolling')) { el.textContent = txt; el.classList.remove('rolling', 'rollg', 'go'); el.removeAttribute('aria-label'); } }, 1300 + k * 70 + d * 45);
+  });
+}
 const head = (eyebrow, title, sub, right = '') => `<div class="top"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</div><div class="row">${right}</div></div>`;
 
 // ---------- overzicht (dashboard) ----------
@@ -201,6 +230,7 @@ PAGES.home = (m) => {
     <section class="card"><div class="head"><h2>Inkomsten · ${label}</h2><a href="#invoices" class="small">Alles</a></div>${P.inc.length ? `<table><thead><tr><th>Datum</th><th>Klant</th><th>Betaald</th><th class="num">Bedrag</th></tr></thead><tbody>${[...P.inc].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((i) => `<tr class="go" data-h="#invoice/${i.id}"><td style="width:74px" class="faint">${shortDate(i.date)}</td><td><b>${esc(client(i.clientId)?.name || '')}</b><div class="small faint">${esc(C.invoiceWhat(i).slice(0, 60))}</div></td><td>${paidCell(i)}</td><td class="num"><b>${money(C.invoiceTotal(i))}</b></td></tr>`).join('')}</tbody></table>` : `<p class="empty">Geen inkomsten in ${label}.</p>`}</section>
     <section class="card"><div class="head"><h2>Uitgaven · ${label}</h2><a href="#expenses/all" class="small">Alles</a></div>${catList.length ? `<div class="catbar">${catList.map(([c, v]) => `<div class="r"><span>${esc(C.catLabel(c) || 'Nog geen categorie')}</span><b>${money(v)}</b><div class="track"><i style="width:${v / cmax * 100}%"></i></div></div>`).join('')}</div>` : `<p class="empty">Geen uitgaven in ${label}.</p>`}</section></div>
   <div class="grid" style="align-content:start">
+    ${taxCard()}
     <section class="card glow"><div class="head"><h2>Boekhouding op orde</h2><b>${all ? Math.round(okAll / all * 100) : 100}%</b></div><div class="meter" style="height:8px;margin-bottom:14px"><i style="width:${all ? okAll / all * 100 : 100}%"></i></div>
       ${[['Inkomsten met pdf én bankbewijs', okI, yi.length, '#invoices/issues'], ['Uitgaven met bonnetje én bankbewijs', okE, ye.length, '#expenses/issues'], ['Bankbetalingen gecontroleerd', okB, yb.length, '#expenses/check']].map(([l, a, b, h]) => `<a class="act" href="${h}" style="color:inherit;padding:9px 2px"><div class="grow small">${l}</div><b class="${a < b ? '' : 'up'}">${a} / ${b}</b></a>`).join('')}</section>
     <section class="card"><div class="head"><h2>Actie nodig</h2>${acts.length ? `<span class="n">${acts.length}</span>` : ''}</div>${acts.length ? acts.map(([k, ic, a, b, h, l]) => `<div class="act"><div class="ic ${k}">${ic}</div><div class="grow"><b>${esc(a)}</b>${b ? `<div class="small faint">${esc(b)}</div>` : ''}</div><a class="btn sm" href="${h}">${l}</a></div>`).join('') : '<p class="empty">Niets te doen. Geniet ervan.</p>'}</section>
@@ -415,33 +445,144 @@ PAGES.todo = (m) => {
 };
 
 // ---------- belastingen ----------
-let calc = { income: 0, costs: 0 };
+const e0 = (n) => money(n).replace(/,00$/, '');
+const tPlan = () => T.plan(S);
+const TY = () => { const ys = T.years(S); return ys.includes(ui.ty) ? ui.ty : ys[0]; };
+let savePlanT;
+async function savePlan(p, now) { S.settings.plan = { ...tPlan(), ...p }; clearTimeout(savePlanT); const go = async () => { try { await api('settings', { plan: S.settings.plan }); } catch (e) { fail(e); } }; if (now) await go(); else savePlanT = setTimeout(go, 500); }
+const fundMail = (c) => raw(() => { const s = S.settings; return `mailto:?subject=${encodeURIComponent(`Hoger inkomen ${c.y}${s.vat ? ` – ${s.vat}` : ''}`)}&body=${encodeURIComponent(`Beste\n\nMijn netto beroepsinkomen voor ${c.y} wordt hoger dan waarop mijn voorlopige bijdragen nu gebaseerd zijn. Ik schat het nu op ongeveer ${money(c.N)}${c.L.ann !== c.N ? `, omgerekend naar een heel jaar ${money(c.L.ann)}` : ''}.\n\nKunnen jullie mijn voorlopige bijdragen voor ${c.y} herberekenen? En hoeveel moet ik vóór 31 december bijbetalen om verhogingen te vermijden?\n\nAlvast bedankt.\n\nMet vriendelijke groet\n${s.name || ''}${s.company ? `\n${s.company}` : ''}${s.vat ? `, ondernemingsnummer ${s.vat}` : ''}`)}`; });
+
+function roomTile(label, value, sub, used, total, after, bad) {
+  const pct = total > 0 ? Math.max(0, Math.min(100, used / total * 100)) : 100;
+  return `<div class="tz-tile"><div class="l">${label}</div><div class="tz-v ${bad ? 'down' : ''}">${e0(Math.floor(value))}</div><div class="s">${sub}</div><div class="meter" style="margin:14px 0 8px"><i class="${bad ? 'bad' : ''}" style="width:${pct}%"></i></div><div class="small faint">${after}</div></div>`;
+}
+function taxRooms(P) {
+  const { now, rooms, marg, r, cur, books, vat } = P, used = now.R;
+  const socAfter = rooms.soc > 0 ? `Daarna kost elke € 100 extra je ± ${e0(P.at(rooms.soc + 100).L.total - P.at(rooms.soc).L.total)} aan bijdragen.` : `Elke € 100 extra kost je nu ± ${e0(marg.soc)} aan bijdragen.`;
+  const taxAfter = `Daarna ${Math.round(r.tax.br[0][1] * 100)}% belasting, plus ${Math.round(P.p.muni * 100)}% gemeentebelasting.`;
+  const vatUsed = cur ? books.vat : Math.max(books.vat, P.plan.rNext);
+  return `<div class="grid g3">
+    ${roomTile('Sociale bijdragen', rooms.soc, rooms.soc > 0 ? 'nog te factureren zonder extra bijdragen' : 'je betaalt al bijdragen op elke extra euro', used, used + rooms.soc, socAfter, rooms.soc === 0 && marg.soc > 0)}
+    ${roomTile('Personenbelasting', rooms.tax, 'nog te factureren zonder personenbelasting', used, used + rooms.tax, rooms.tax > 0 ? taxAfter : `Elke € 100 extra kost je ± ${e0(marg.tax)} belasting.`, rooms.tax === 0)}
+    ${roomTile('Btw', Math.max(0, rooms.vat), 'nog te factureren aan Belgische klanten', vatUsed, vat.limit, `Grens ${e0(vat.limit)}: ${vat.how}. Klanten in een ander land tellen niet mee.`, rooms.vat < 0)}</div>
+    ${P.p.status === 'student' ? `<p class="small faint" style="margin-top:16px">Fiscaal ten laste van je ouders: netto ± ${e0(now.netRes)} van max. ${e0(r.dep)}${now.netRes <= r.dep ? `. Nog ${e0(rooms.dep)} omzet ruimte.` : '. <b class="down">Je gaat erover.</b>'}</p>` : ''}`;
+}
+function yearRows(P) {
+  const { now, cur, books, y } = P; const row = (l, v, cls = '', note = '') => `<tr class="${cls}"><td>${l}${note ? `<div class="small faint">${note}</div>` : ''}</td><td class="num">${v}</td></tr>`;
+  const keep = now.R - (cur ? books.cash : Math.max(books.cash, P.plan.kNext)) - now.L.total - now.tax.total;
+  const nq = now.L.quarters.length;
+  return `<table class="tz-wf"><tbody>
+    ${row(cur ? 'Omzet' : 'Omzet (verwacht)', money(now.R))}
+    ${row(`Sociale bijdragen betaald in ${y}`, '− ' + money(now.P), '', 'Bijdragen trek je af in het jaar dat je ze betaalt')}
+    ${row(now.useFlat ? 'Forfaitaire kosten (30%)' : 'Echte kosten', '− ' + money(now.costs), '', `Je echte aftrekbare kosten: ${money(now.K)}. Het forfait: ${money(now.flat)}. De app neemt het hoogste.`)}
+    ${row('Netto belastbaar inkomen', money(now.N), 'tot')}
+    ${nq && nq < 4 ? row(`Voor je fonds × 4/${nq}`, money(now.L.ann), '', `Je was ${nq} kwarta${nq > 1 ? 'len' : 'al'} zelfstandige. Je fonds rekent dat om naar een heel jaar.`) : ''}
+    ${now.ent ? row('Ondernemersaftrek (10%, max. € 620)', '− ' + money(now.ent)) : ''}
+    ${now.wageNet ? row('Ander loon', '+ ' + money(now.wageNet), '', `${money(now.W)} min 30% forfait`) : ''}
+    ${row('Belastbaar voor de personenbelasting', money(now.base), 'tot')}
+    ${row(`Personenbelasting (met ${Math.round(P.p.muni * 100)}% gemeente)`, money(now.tax.total), now.tax.total ? 'down' : '')}
+    ${row(`Sociale bijdragen voor ${y}`, money(now.L.total), '', cur ? (P.charged ? `Je fonds rekende ${money(P.charged)} aan.` : 'Op je echte inkomen') : 'Bij een correcte aanvraag in januari')}
+    ${row('Wat je overhoudt', money(keep), 'tot big', 'Omzet min al je kosten, bijdragen en belasting')}
+  </tbody></table>`;
+}
+function socCard(P) {
+  const { now, y, cur } = P;
+  const qrow = (q, k) => `<tr><td>${y} · kwartaal ${4 - now.L.quarters.length + k + 1}</td><td>${T.Q_LABEL[q.kind]}</td><td class="num"><b>${money(q.amount)}</b></td></tr>`;
+  if (!now.L.quarters.length) return '<p class="faint">Je was dit jaar nog geen zelfstandige. Vul je startdatum in bij Instellingen.</p>';
+  if (cur) {
+    const d = now.diff, ot = T.openTiming(S, P.plan), better = ot.dec < ot.later - 0.5 ? 'dec' : ot.later < ot.dec - 0.5 ? 'later' : null;
+    const status = d > 0.5 ? `<div class="info warn"><b>Je gaat boven wat je fonds nu aanrekent.</b><p class="small" style="margin-top:6px">Je moet ± <b>${money(d)}</b> bijbetalen. Mail je fonds en betaal het vóór <b>31 december</b>. Daarna komt er een verhoging van 7% bij, plus 3% per kwartaal.</p><div class="mt"><a class="btn pri sm" href="${fundMail(now)}">Mail je fonds</a></div></div>`
+      : `<div class="info"><span class="tag good">Niets te melden</span><p class="small" style="margin-top:8px">${P.charged ? `Je fonds rekent voor ${y} <b>${money(P.charged)}</b> aan.` : `Je fonds rekent minstens het minimum aan: <b>${money(now.charged)}</b>. Vul bij Instellingen in wat je fonds echt aanrekent, dan is dit precies.`} Zolang je nog maximaal <b>${e0(P.rooms.soc)}</b> factureert in ${y}, verandert er niets.${d < -0.5 ? ` Je krijgt later ± ${money(-d)} terug.` : ''}</p></div>`;
+    return `${status}
+    <table class="mt"><thead><tr><th>Kwartaal</th><th>Als</th><th class="num">Op je echte inkomen</th></tr></thead><tbody>${now.L.quarters.map(qrow).join('')}<tr><td colspan="2"><b>Totaal</b></td><td class="num"><b>${money(now.L.total)}</b></td></tr></tbody></table>
+    <h3 class="mt">Nog open bij je fonds</h3><p class="small faint" style="margin:6px 0 10px">Bijdragen van ${y} die je nog moet betalen. Betaal je ze nog in december, dan trek je ze af van ${y}, anders van ${T.nextYear(S)}.${P.open && better ? ` <b>Met je verwachting voor volgend jaar is ${better === 'dec' ? 'december' : 'januari of later'} ${e0(Math.abs(ot.dec - ot.later))} goedkoper.</b>` : ''}</p>
+    <div class="row" style="align-items:flex-end;gap:16px"><label style="max-width:200px">Nog open (€)<input id="tzOpen" inputmode="decimal" value="${P.open || ''}" placeholder="0"></label><label class="check"><input type="checkbox" id="payopen" ${P.plan.payOpen ? 'checked' : ''}><span>Ik betaal het nog in december</span></label></div>
+    <details class="mt"><summary>Moet ik mijn fonds elk kwartaal mailen?</summary><p class="small" style="margin-top:8px">Nee. Je fonds rekent per jaar. Je hoeft alleen iets te laten weten als je jaarinkomen hoger wordt dan waarop je bijdragen nu gebaseerd zijn. Dan betaal je het verschil vóór 31 december, en zo vermijd je verhogingen. Wat je te veel of te weinig betaalde, wordt afgerekend als de fiscus je echte inkomen doorgeeft, meestal 1 à 2 jaar later.</p></details>`;
+  }
+  const q = T.requestNext(S, P.plan);
+  return `<div class="info"><b>In januari: geef je fonds een schatting</b><p class="small" style="margin-top:6px">Vul bij geschat netto beroepsinkomen ${y} in: <b>${e0(q.est)}</b>. Dan betaal je ± ${e0(q.total)} voor heel ${y}.</p></div>
+  <table class="mt"><thead><tr><th>Kwartaal</th><th>Als</th><th class="num">Met je schatting</th></tr></thead><tbody>${q.quarters.map(qrow).join('')}<tr><td colspan="2"><b>Totaal</b></td><td class="num"><b>${money(q.total)}</b></td></tr></tbody></table>
+  <p class="small faint mt">Verdien je meer dan je schatting? Pas ze aan bij je fonds en betaal het verschil vóór 31 december ${y}.</p>`;
+}
+function ladder(P) {
+  const { now, steps, r } = P; const b = now.base;
+  const bands = [{ from: 0, to: r.tax.free, rate: 0, room: P.rooms.tax }, ...steps.map((s) => ({ from: s.from, to: s.to, rate: s.rate, room: s.room })), { from: r.tax.br.at(-2)[0], to: Infinity, rate: r.tax.br.at(-1)[1] }];
+  return `<div class="tz-ladder">${bands.map((x) => { const inBand = b >= x.from && b < x.to, done = b >= x.to; const fill = done ? 100 : inBand && isFinite(x.to) ? (b - x.from) / (x.to - x.from) * 100 : 0;
+    return `<div class="tz-step ${inBand ? 'on' : ''}"><div class="rate">${Math.round(x.rate * 100)}%</div><div class="grow"><div class="row" style="justify-content:space-between"><span>${isFinite(x.to) ? `${x.from ? e0(x.from) : '€ 0'} tot ${e0(x.to)}` : `boven ${e0(x.from)}`}</span><span class="small ${inBand ? '' : 'faint'}">${inBand ? `Jij: ${e0(b)}${isFinite(x.to) ? ` · nog ${e0(x.room)} omzet` : ''}` : done ? 'gevuld' : ''}</span></div><div class="meter" style="height:6px;margin-top:7px"><i style="width:${fill}%"></i></div></div></div>`; }).join('')}</div>
+  <p class="small faint mt">Belastbaar = je netto inkomen${now.wageNet ? ' plus je ander loon' : ''}${now.ent ? ' min de ondernemersaftrek' : ''}. De eerste ${e0(r.tax.free)} is vrij. Bovenop de belasting komt nog ${Math.round(P.p.muni * 100)}% gemeentebelasting.</p>`;
+}
+function sweet() {
+  const A = Math.max(0, C.parseAmount(ui.tzA ?? 2000) || 0), sp = T.split(S, A, tPlan()), W = 640, H = 170, pad = 30, y1 = T.thisYear(S), y2 = T.nextYear(S);
+  const max = Math.max(1, ...sp.pts.map((p) => p.cost)), min = Math.min(0, ...sp.pts.map((p) => p.cost));
+  const X = (v) => pad + (A ? v / A : 0) * (W - 2 * pad), Y = (v) => 18 + (1 - (v - min) / (max - min || 1)) * (H - 52);
+  const b = sp.best, bx = X(b.inThis), tile = (l, c, sub, on) => `<div class="kpi ${on ? 'tz-best' : ''}"><div class="l">${l}</div><div class="v">${e0(c)}</div><div class="small faint">${sub}</div></div>`;
+  return `<div class="row" style="align-items:flex-end;gap:16px"><label style="max-width:220px">Bedrag dat je wil factureren (€)<input id="tzA" inputmode="decimal" value="${esc(String(ui.tzA ?? 2000))}"></label><label style="max-width:240px">Wat verwacht je in ${y2} te factureren? (€)<input id="tzRn" inputmode="decimal" value="${tPlan().rNext}"></label></div>
+  <div class="grid g3 mt">${tile(`Alles in ${y1}`, sp.allThis.cost, 'extra bijdragen en belasting')}${tile(`Alles in ${y2}`, sp.allNext.cost, 'extra bijdragen en belasting')}${tile('Slimste verdeling', b.cost, `${e0(b.inThis)} in ${y1} en ${e0(A - b.inThis)} in ${y2}`, true)}</div>
+  <svg class="tz-curve mt" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wat het kost per verdeling"><line x1="${pad}" x2="${W - pad}" y1="${H - 34}" y2="${H - 34}" stroke="rgba(255,255,255,.14)"/>
+    <polyline points="${sp.pts.map((p) => `${X(p.inThis)},${Y(p.cost)}`).join(' ')}" fill="none" stroke="#9cc8ff" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="${bx}" cy="${Y(b.cost)}" r="6" fill="#fff"/><text x="${bx}" y="${Math.max(12, Y(b.cost) - 12)}" text-anchor="middle">${e0(b.cost)}</text>
+    ${bx - pad > 110 ? `<text x="${pad}" y="${H - 12}">Alles in ${y2}</text>` : ''}${W - pad - bx > 110 ? `<text x="${W - pad}" y="${H - 12}" text-anchor="end">Alles in ${y1}</text>` : ''}<text x="${Math.min(W - pad, Math.max(pad, bx))}" y="${H - 12}" text-anchor="${bx > W - pad - 60 ? 'end' : bx < pad + 60 ? 'start' : 'middle'}" font-weight="700" fill="#fff">Beste: ${e0(b.inThis)} in ${y1}</text></svg>
+  <p class="small faint">De lijn toont wat het je in totaal extra kost, voor elke verdeling over ${y1} en ${y2}. <b>Let op:</b> voor de belastingen telt wanneer het werk klaar is, niet de datum op je factuur. Werk dat in ${y1} klaar is, hoort bij ${y1}. Schuif dus alleen werk door dat ook echt volgend jaar klaar is.</p>`;
+}
 PAGES.taxes = (m) => {
-  const y = year, t = C.totals(S, y); const thisQ = C.quarterOf(S.today); const qs = []; for (let yy = 2026; yy <= Number(S.today.slice(0, 4)); yy++) for (let k = 1; k <= 4; k++) { const q = `${yy} Q${k}`; if (q <= thisQ) qs.push(q); } ui.q = qs.includes(ui.q) ? ui.q : thisQ;
-  m.innerHTML = `${head('Belastingen', 'Belastingen', 'Schattingen, aangiftes per kwartaal en lijsten voor je boekhouder.', yearPick())}
-  <section class="card glow sec"><h2>Wat als ik meer verdien in ${y}?</h2><p class="faint">Typ een bedrag en zie wat je zou betalen. Het is een schatting.</p><div class="form" style="max-width:540px"><label class="s3">Extra inkomsten (€)<input id="ci" inputmode="decimal" value="${calc.income || ''}" placeholder="0"></label><label class="s3">Extra uitgaven (€)<input id="cc" inputmode="decimal" value="${calc.costs || ''}" placeholder="0"></label></div><div id="cout" style="margin-top:24px"></div></section>
-  <section class="card sec mt"><div class="head"><h2>Aangiftes per kwartaal</h2><select id="qsel" style="width:auto" aria-label="Kwartaal">${qs.map((q) => opt(q, q.replace(' Q', ' · kwartaal '), ui.q)).join('')}</select></div><div id="qout"></div></section>
-  <section class="card sec mt"><h2>Voor je boekhouder</h2><p class="faint">Maakt twee lijsten, inkomsten en uitgaven van ${year}, die openen in Excel.</p><button data-a="export">Maak de lijsten</button></section>`;
-  const paint = () => {
-    calc = { income: C.parseAmount($('#ci').value) || 0, costs: C.parseAmount($('#cc').value) || 0 }; const R = t.income + calc.income, K = t.deductible + calc.costs; const a = C.forecast(y, t.income, t.deductible), b = C.forecast(y, R, K); const extra = C.round(b.social + b.tax - a.social - a.tax); const room = C.freeRoom(y, R, K); const pct = Math.min(100, R / b.vatLimit * 100);
-    const some = calc.income || calc.costs;
-    $('#cout').innerHTML = `<div class="out"><div><div class="faint">Sociale bijdragen voor ${y}</div><div class="v">${money(b.social)}</div></div><div><div class="faint">Personenbelasting voor ${y}</div><div class="v">${money(b.tax)}</div></div><div><div class="faint">${some ? 'Wat je extra zou betalen' : 'Je kan nog verdienen zonder extra sociale bijdragen'}</div><div class="v">${money(some ? Math.max(0, extra) : room)}</div></div></div>
-    <p style="margin:22px 0 10px"><b>${money(R)}</b> van <b>${money(b.vatLimit)}</b> omzet voor je btw moet aanrekenen. ${b.vatRoom < 0 ? '<b class="down">Je zou over de grens gaan.</b>' : `Nog ${money(b.vatRoom)}.`}</p><div class="meter"><i class="${b.vatRoom < 0 ? 'bad' : ''}" style="width:${Math.max(0, pct)}%"></i></div><p class="small faint" style="margin-top:12px">Ruwe schatting met vaste percentages (zie core.mjs, TAX). Geen advies: check de echte bedragen bij je sociaal verzekeringsfonds en de FOD Financiën.</p>`;
-  };
+  const ys = T.years(S); const thisQ = C.quarterOf(S.today); const qs = []; for (let yy = 2026; yy <= Number(S.today.slice(0, 4)); yy++) for (let k = 1; k <= 4; k++) { const q = `${yy} Q${k}`; if (q <= thisQ) qs.push(q); } ui.q = qs.includes(ui.q) ? ui.q : thisQ;
+  const lists = `<section class="card sec mt"><div class="head"><h2>Aangiftes per kwartaal</h2><select id="qsel" style="width:auto" aria-label="Kwartaal">${qs.map((q) => opt(q, q.replace(' Q', ' · kwartaal '), ui.q)).join('')}</select></div><div id="qout"></div></section>`;
+  const exp = (y) => `<section class="card sec"><h2>Voor je boekhouder</h2><p class="faint">Maakt twee lijsten, inkomsten en uitgaven van ${y}, die openen in Excel.</p><button data-a="export">Maak de lijsten</button></section>`;
+  if (!ys.length) {
+    m.innerHTML = `${head('Belastingen', 'Belastingen', '')}<div class="info warn">De belastingbedragen voor ${T.thisYear(S)} staan nog niet in de app. Voeg ze toe in App/public/tax.mjs (RULES).</div>${lists}<div class="mt">${exp(year)}</div>`;
+  } else {
+    const y = TY(); ui.ty = y; const P = T.picture(S, y, tPlan());
+    const pill = ys.length > 1 ? `<div class="seg-pill" role="tablist" aria-label="Jaar">${ys.map((v) => `<button data-a="ty" data-v="${v}" class="${v === y ? 'on' : ''}">${v}</button>`).join('')}</div>` : '';
+    m.innerHTML = `${head('Belastingen', 'Belastingen', P.cur ? 'Hoeveel je nog kan verdienen voor je meer betaalt, en wat je moet doen. Een schatting.' : `Je plan voor ${y}, op basis van wat je verwacht te verdienen.`, pill)}
+    ${P.r.sure ? '' : `<div class="info warn" style="margin-bottom:18px">De bedragen voor ${y} zijn nog niet allemaal bekend. De app gebruikt deels die van vorig jaar.</div>`}
+    ${S.settings.startDate ? '' : '<div class="info" style="margin-bottom:18px">Vul bij <a href="#settings">Instellingen</a> je statuut, je startdatum en je gemeentebelasting in. Dan kloppen deze cijfers beter.</div>'}
+    <section class="card glow"><div class="head"><h2>Ruimte in ${y}</h2><span class="small faint">${P.cur ? `Omzet tot nu: ${e0(P.now.R)}` : `Verwacht: ${e0(P.now.R)}`}</span></div>${taxRooms(P)}</section>
+    <div class="grid g2 mt" style="align-items:start">
+      <section class="card"><div class="head"><h2>Je ${y} in cijfers</h2></div>${P.cur ? '' : `<div class="form" style="margin-bottom:16px"><label class="s3">Verwachte omzet ${y} (€)<input id="pR" inputmode="decimal" value="${P.plan.rNext}"></label><label class="s3">Verwachte kosten ${y} (€)<input id="pK" inputmode="decimal" value="${P.plan.kNext}"></label></div>`}${yearRows(P)}</section>
+      <section class="card"><div class="head"><h2>Sociale bijdragen</h2><span class="tag ${P.cur && P.now.diff > 0.5 ? 'bad' : 'good'}">${P.cur ? (P.now.diff > 0.5 ? 'Actie nodig' : 'In orde') : 'Plan'}</span></div>${socCard(P)}</section></div>
+    <div class="grid g2 mt" style="align-items:start">
+      <section class="card"><div class="head"><h2>Personenbelasting</h2><b>${money(P.now.tax.total)}</b></div>${ladder(P)}</section>
+      ${T.RULES[T.nextYear(S)] && T.RULES[T.thisYear(S)] ? `<section class="card"><div class="head"><h2>Dit jaar of volgend jaar factureren?</h2></div><div id="sweet">${sweet()}</div></section>` : ''}</div>
+    ${lists}
+    <div class="grid g2 mt" style="align-items:start">${exp(y)}
+    <section class="card sec"><details><summary><b>Waar komen deze cijfers vandaan?</b></summary><ul class="tz-src">${T.SOURCES.map(([t, src, url, ok]) => `<li><span class="tag ${ok ? 'good' : 'warn'}">${ok ? 'Nagekeken' : 'Schatting'}</span> ${esc(t)}. <span class="faint">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(src)}</a>` : esc(src)}</span></li>`).join('')}<li><span class="tag warn">Na te vragen</span> Is je inkomen “winst” of “baten”? De app rekent met winst. Bij baten is het forfait iets lager en telt het jaar van betaling.</li></ul></details></section></div>`;
+  }
   const quarter = () => {
     ui.q = $('#qsel').value; const eu = C.euQuarter(S, ui.q), fr = C.foreignQuarter(S, ui.q), tot = eu.reduce((s, r) => s + r.amount, 0); const td = (w) => S.todos.find((x) => x.what === `${w} ${ui.q}`); const a = td('EU declaration'), b = td('Special VAT return'); const running = ui.q === thisQ;
     const state = (x) => x ? (x.done ? '<span class="tag good">Klaar</span>' : `<button class="sm" data-a="todo-tick" data-id="${x.id}">Zet op klaar</button>`) : '';
     $('#qout').innerHTML = `<div class="grid g2"><section class="stack"><div class="row" style="justify-content:space-between"><h3>Intracommunautaire opgave</h3>${state(a)}</div><p class="small faint">Je klanten in het buitenland. Typ dit in Intervat, code S.${running ? ' Dit kwartaal loopt nog.' : ''}</p>${eu.length ? `<table><tbody>${eu.map((r) => `<tr><td><b>${esc(r.client.name)}</b><div class="small">${r.client.vat ? esc(r.client.vat) : '<span class="tag bad">Btw-nummer ontbreekt</span>'}</div></td><td class="num"><b>${money(r.amount)}</b></td></tr>`).join('')}<tr><td>Totaal</td><td class="num"><b>${money(tot)}</b></td></tr></tbody></table>` : '<p class="faint">Niets aan te geven.</p>'}</section>
     <section class="stack"><div class="row" style="justify-content:space-between"><h3>Btw op buitenlandse facturen</h3>${fr.length ? state(b) : ''}</div><p class="small faint">Buitenlandse facturen zonder btw. Je betaalt er zelf 21% op, via de bijzondere btw-aangifte in Intervat.</p>${fr.length ? `<table><tbody>${fr.map((e) => `<tr class="go" data-e="${e.id}"><td>${esc(e.what)}<div class="small faint">${niceDate(e.date)}</div></td><td class="num">${money(e.amount)}</td></tr>`).join('')}<tr><td><b>21% te betalen</b></td><td class="num"><b>${money(C.foreignVat(S, ui.q))}</b></td></tr></tbody></table>` : '<p class="faint">Niets te betalen.</p>'}</section></div>`;
   };
-  $('#ci').oninput = $('#cc').oninput = paint; $('#qsel').onchange = quarter; paint(); quarter();
+  $('#qsel').onchange = quarter; quarter();
+  if (!ys.length) return;
+  const keepY = () => { const sy = scrollY; render(); scrollTo(0, sy); };
+  const num = (el) => Math.max(0, Math.round(C.parseAmount(el.value) || 0));
+  const hookSweet = () => {
+    if (!$('#tzA')) return;
+    $('#tzA').oninput = () => { ui.tzA = $('#tzA').value; const f = document.activeElement.id; $('#sweet').innerHTML = sweet(); hookSweet(); const el = $('#' + f); if (el) { el.focus(); el.setSelectionRange?.(el.value.length, el.value.length); } };
+    $('#tzRn').onchange = () => { savePlan({ rNext: num($('#tzRn')) }); keepY(); };
+  };
+  hookSweet();
+  if ($('#pR')) { $('#pR').onchange = () => { savePlan({ rNext: num($('#pR')) }); keepY(); }; $('#pK').onchange = () => { savePlan({ kNext: num($('#pK')) }); keepY(); }; }
+  if ($('#tzOpen')) $('#tzOpen').onchange = () => { savePlan({ open: Math.max(0, C.round(C.parseAmount($('#tzOpen').value) || 0)) }); keepY(); };
+  if ($('#payopen')) $('#payopen').onchange = (e) => { savePlan({ payOpen: e.target.checked }, true); keepY(); };
 };
+function taxCard() {
+  const y = T.thisYear(S); if (!T.RULES[y] || year !== y) return ''; const P = T.picture(S, y, tPlan()), r = P.rooms;
+  const line = (l, v, used, total, bad) => `<a class="act" href="#taxes" style="color:inherit;display:block;padding:10px 2px"><div class="row" style="justify-content:space-between"><span class="small">${l}</span><b class="${bad ? 'down' : ''}">${e0(Math.max(0, Math.floor(v)))}</b></div><div class="meter" style="height:6px;margin-top:8px"><i class="${bad ? 'bad' : ''}" style="width:${total > 0 ? Math.max(0, Math.min(100, used / total * 100)) : 100}%"></i></div></a>`;
+  const warn = P.now.diff > 0.5 ? `<div class="info warn small" style="margin-bottom:10px">Betaal ± ${money(P.now.diff)} extra aan je fonds vóór 31 december.</div>` : '';
+  return `<section class="card glow"><div class="head"><h2>Nog te verdienen in ${y}</h2><a href="#taxes" class="small">Belastingen</a></div>${warn}
+    ${line('Zonder extra sociale bijdragen', r.soc, P.now.R, P.now.R + r.soc, r.soc === 0 && P.marg.soc > 0)}
+    ${line('Zonder personenbelasting', r.tax, P.now.R, P.now.R + r.tax, r.tax === 0)}
+    ${line('Voor je btw moet aanrekenen', r.vat, P.books.vat, P.vat.limit, r.vat < 0)}
+    <p class="small faint" style="margin-top:10px">Omzet tot nu: ${e0(P.now.R)}. Een schatting.</p></section>`;
+}
 
 // ---------- instellingen ----------
 PAGES.settings = (m) => {
   const s = S.settings; const fld = (k, l, c = 's3', extra = '') => `<label class="${c}">${l}<input name="${k}" value="${esc(s[k] ?? '')}" ${extra}></label>`;
   m.innerHTML = `${head('Instellingen', 'Instellingen', 'Je gegevens, Peppol en je bank.')}<div class="err"></div>${!s.company ? '<div class="info step" style="margin-bottom:18px"><b>Welkom!</b><p class="small">Vul eerst je bedrijfsnaam en gegevens in. Die komen op je facturen. Je eigen logo? Zet een bestand <b>logo.png</b> of <b>logo.svg</b> in de map Data.</p></div>' : ''}
-  <div class="grid g2" style="align-items:start"><section class="card sec"><h2>Mijn zaak</h2><p class="faint">Dit komt op je facturen.</p><form id="sf" class="form" autocomplete="off">${fld('iban', 'Mijn rekeningnummer (IBAN)', 's3', 'placeholder="BE.. .... .... ...."')}${fld('dueDays', 'Dagen om te betalen', 's3', 'type="number" min="0" max="90"')}${fld('company', 'Bedrijf')}${fld('name', 'Naam')}${fld('street', 'Straat en nummer', '')}${fld('zip', 'Postcode', 's2')}${fld('city', 'Gemeente', 's4')}${fld('vat', 'Btw-nummer')}${fld('email', 'E-mail')}${fld('phone', 'Telefoon')}${fld('web', 'Website')}${fld('vatNote', 'Zin over btw op Belgische facturen', '')}<label class="s3">Statuut<select name="taxStatus">${[['primo', 'Starter (eerste 4 jaar)'], ['normal', 'Zelfstandige in hoofdberoep'], ['student', 'Student-zelfstandige']].map(([v, l]) => opt(v, l, s.taxStatus || 'primo')).join('')}</select></label>${fld('otherWage', 'Ander loon per jaar (€)', 's3', 'inputmode="decimal" placeholder="0"')}${fld('vatLimit', 'Btw-grens (€, leeg = 25000)', 's3', 'inputmode="decimal" placeholder="25000"')}<label class="s3">Volgend factuurnummer<input name="nextNumber" value="${esc(S.next)}"></label><div><button class="pri">Bewaren</button></div></form></section>
+  <div class="grid g2" style="align-items:start"><section class="card sec"><h2>Mijn zaak</h2><p class="faint">Dit komt op je facturen.</p><form id="sf" class="form" autocomplete="off">${fld('iban', 'Mijn rekeningnummer (IBAN)', 's3', 'placeholder="BE.. .... .... ...."')}${fld('dueDays', 'Dagen om te betalen', 's3', 'type="number" min="0" max="90"')}${fld('company', 'Bedrijf')}${fld('name', 'Naam')}${fld('street', 'Straat en nummer', '')}${fld('zip', 'Postcode', 's2')}${fld('city', 'Gemeente', 's4')}${fld('vat', 'Btw-nummer')}${fld('email', 'E-mail')}${fld('phone', 'Telefoon')}${fld('web', 'Website')}${fld('vatNote', 'Zin over btw op Belgische facturen', '')}<label class="s3">Statuut<select name="taxStatus">${[['primo', 'Starter (primostarter)'], ['normal', 'Zelfstandige in hoofdberoep'], ['student', 'Student-zelfstandige']].map(([v, l]) => opt(v, l, s.taxStatus || 'primo')).join('')}</select></label>${fld('startDate', 'Zelfstandige sinds', 's3', 'type="date"')}${fld('otherWage', 'Ander loon per jaar (€)', 's3', 'inputmode="decimal" placeholder="0"')}${fld('muni', 'Gemeentebelasting (%)', 's3', 'inputmode="decimal" placeholder="7"')}<label class="s3">Sociale bijdragen ${S.today.slice(0, 4)} volgens je fonds (€)<input name="socCharged" inputmode="decimal" placeholder="leeg = het minimum" value="${esc(s.socCharged?.[S.today.slice(0, 4)] ?? '')}"></label>${fld('vatLimit', 'Btw-grens (€)', 's3', 'inputmode="decimal" placeholder="leeg = berekend"')}<label class="s3">Volgend factuurnummer<input name="nextNumber" value="${esc(S.next)}"></label><div><button class="pri">Bewaren</button></div></form></section>
   <div class="grid" style="align-content:start">
   <section class="card sec" id="peppol"><div class="head"><h2>Peppol (Recommand)</h2>${S.has.recommand ? '<span class="tag good">Gekoppeld</span>' : ''}</div>${S.has.recommand ? `<p class="faint">Gekoppeld${s.peppol?.name ? ` als ${esc(s.peppol.name)}` : ''}.${s.peppol?.verified === false ? ' <b>Recommand moet je bedrijf nog verifiëren.</b>' : ''}</p><div class="mt"><button class="sm" data-a="pep-off">Ontkoppelen</button></div>` : `<p class="faint">Nodig om facturen naar Belgische bedrijven te sturen.</p><div class="info"><ol><li>Maak een account op <a href="https://app.recommand.eu/signup" target="_blank" rel="noopener">recommand.eu</a>.</li><li>Voeg je bedrijf toe en volg de link om te bewijzen dat het van jou is.</li><li>Klik op <b>API-sleutels</b> en maak een sleutel. Je krijgt een sleutel en een secret.</li><li>Plak ze allebei hier.</li></ol></div><form id="pf" class="form mt" autocomplete="off"><label class="s3">Sleutel<input name="key" autocomplete="off"></label><label class="s3">Secret<input name="secret" type="password" autocomplete="new-password"></label><div><button class="pri">Koppel Peppol</button></div></form>`}</section>
   <section class="card sec" id="bank"><div class="head"><h2>Bank (Ponto)</h2>${S.has.ponto ? '<span class="tag good">Gekoppeld</span>' : ''}</div>${S.has.ponto ? `<p class="faint">Gekoppeld, alleen om te lezen. De app kijkt elk uur en kan niets betalen.</p><div class="mt"><button class="sm" data-a="ponto-off">Ontkoppelen</button></div>` : `<p class="faint">Toont je bankbetalingen vanzelf in de app. Ongeveer € 4 per maand. Je kan ook gratis een CSV-bestand van je bank slepen op de pagina Uitgaven.</p><div class="info"><ol><li>Maak een account op <a href="https://dashboard.myponto.com/sign-up" target="_blank" rel="noopener">myponto.com</a>.</li><li>Klik op <b>Accounts</b>, dan <b>Add account</b>, en kies je bank.</li><li>Klik op <b>Integrations</b> en voeg een <b>custom integration</b> toe. Kies <b>account information only</b> (AI, zonder PI) en vink je rekening aan.</li><li>Plak de client ID en het secret hier.</li></ol></div><form id="bf" class="form mt" autocomplete="off"><label class="s3">Client ID<input name="clientId" autocomplete="off"></label><label class="s3">Client secret<input name="secret" type="password" autocomplete="new-password"></label><div><button class="pri">Koppel bank</button></div></form>`}</section>
@@ -458,6 +599,8 @@ function outsideForm(v, tx) {
 }
 const toReview = () => { ui.exp = 'check'; if (!location.hash.startsWith('#expenses')) location.hash = '#expenses'; else { history.replaceState(null, '', '#expenses'); render(); } };
 const ACT = {
+  ty: (d) => { ui.ty = d.v; render(); },
+  hide: () => { C.view.hide = !C.view.hide; try { localStorage.setItem('ob-hide', C.view.hide ? '1' : '0'); } catch {} document.body.classList.toggle('hide', C.view.hide); rollNext = !C.view.hide; const y = scrollY; render(); scrollTo(0, y); toast(C.view.hide ? 'Bedragen verborgen' : 'Bedragen zichtbaar'); },
   close: () => dlg.close(), expense: () => expenseForm(), tab: (d) => { ui[d.k] = d.v; if (location.hash.includes('/')) history.replaceState(null, '', location.hash.split('/')[0]); render(); }, more: () => { ui.limit.bank = (ui.limit.bank || 40) + 60; render(); },
   year: (d) => { year = d.v; ui.month = null; render(); },
   mprev: () => { ui.month = ui.month === null ? lastMonth() : Math.max(0, ui.month - 1); render(); }, mnext: () => { if (ui.month === null) ui.month = 0; else ui.month = Math.min(lastMonth(), ui.month + 1); render(); }, myear: () => { ui.month = null; render(); },
@@ -467,8 +610,8 @@ const ACT = {
   'inv-sent': async (d) => { await api('invoice-unlock', { id: d.id }); await api('invoice-sent', { id: d.id, how: d.how }); await done('Op verstuurd gezet'); }, unlock: async (d) => { await api('invoice-unlock', d); await done(); },
   paid: async (d) => { await api('invoice-paid', { id: d.id, on: $('#paidon').value }); await done('Op betaald gezet'); }, unpaid: async (d) => { await api('invoice-paid', { id: d.id, on: null }); await done(); },
   credit: (d) => ask('Een creditnota maken?', `Dit schrapt de volledige factuur ${esc(inv(d.id).number)} voor je klant.`, 'Creditnota maken', async () => { const r = await api('invoice-credit', d); await done('Creditnota gemaakt', '#invoice/' + r.id); }),
-  mail: async (d) => { const v = inv(d.id), c = client(v.clientId); const [s, b] = (MAIL[v.lang || c.lang] || MAIL.nl)(v, c, S.settings); await api('reveal', { kind: 'IN', id: v.id }); location.href = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`; if (v.status === 'ready') ask('Sleep de pdf in je mail', 'Je mail staat open, en de map met de pdf ook. Sleep de pdf in de mail en verstuur ze.', 'Verstuurd', async () => { await api('invoice-sent', { id: v.id, how: 'email' }); await done('Op verstuurd gezet'); }); },
-  remind: async (d) => { const v = inv(d.id), c = client(v.clientId); const [s, b] = (REMIND[v.lang || c.lang] || REMIND.nl)(v, c, S.settings); if (v.file) await api('reveal', { kind: 'IN', id: v.id }); location.href = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`; ask('Heb je de herinnering verstuurd?', 'Ze staat klaar in je mail.', 'Verstuurd', async () => { await api('invoice-reminded', { id: v.id }); await done('Herinnering genoteerd'); }); },
+  mail: async (d) => { const v = inv(d.id), c = client(v.clientId); const [s, b] = raw(() => (MAIL[v.lang || c.lang] || MAIL.nl)(v, c, S.settings)); await api('reveal', { kind: 'IN', id: v.id }); location.href = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`; if (v.status === 'ready') ask('Sleep de pdf in je mail', 'Je mail staat open, en de map met de pdf ook. Sleep de pdf in de mail en verstuur ze.', 'Verstuurd', async () => { await api('invoice-sent', { id: v.id, how: 'email' }); await done('Op verstuurd gezet'); }); },
+  remind: async (d) => { const v = inv(d.id), c = client(v.clientId); const [s, b] = raw(() => (REMIND[v.lang || c.lang] || REMIND.nl)(v, c, S.settings)); if (v.file) await api('reveal', { kind: 'IN', id: v.id }); location.href = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}`; ask('Heb je de herinnering verstuurd?', 'Ze staat klaar in je mail.', 'Verstuurd', async () => { await api('invoice-reminded', { id: v.id }); await done('Herinnering genoteerd'); }); },
   // bank check
   pick: (d) => { ui.after = null; ui.cur = d.id; toReview(); },
   'tx-biz': async (d) => { const f = $('#bizf'); const v = f ? val(f) : {}; await swoop('biz'); const r = await api('bank-new', { id: d.id, ...v }); ui.after = { tx: d.id, exp: r.id }; reviewedToday++; await done('Zakelijk. Voeg nu het bonnetje toe.'); },
@@ -502,6 +645,7 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (dlg.open || ev.metaKey || ev.ctrlKey || ev.altKey) return; const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   const page = (location.hash.slice(1) || 'home').split('/')[0];
+  if (!typing && ev.key.toLowerCase() === 'h' && !ev.shiftKey) { ev.preventDefault(); return ACT.hide(); }
   if (page === 'expenses' && ui.exp === 'check') {
     const k = ev.key.toLowerCase(); const btn = (sel) => { const b = $(sel); if (b) { ev.preventDefault(); b.click(); } };
     if (ev.key === 'Enter' && ui.after && !typing) return btn('[data-a="next"]');
