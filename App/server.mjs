@@ -181,6 +181,10 @@ const A = {
     for (const k of ['company', 'name', 'street', 'zip', 'city', 'vat', 'email', 'phone', 'web', 'vatNote']) if (b[k] !== undefined) s[k] = str(b[k], 200);
     if (b.taxStatus !== undefined) s.taxStatus = ['primo', 'normal', 'student'].includes(b.taxStatus) ? b.taxStatus : 'primo';
     for (const k of ['otherWage', 'vatLimit']) if (b[k] !== undefined) s[k] = Math.max(0, core.round(core.parseAmount(b[k]) || 0));
+    if (b.startDate !== undefined) { const d = str(b.startDate); if (d && !core.isDate(d)) bad('Kies een geldige startdatum.'); if (d) s.startDate = d; else delete s.startDate; }
+    if (b.muni !== undefined) { const m = str(String(b.muni)); if (m === '') delete s.muni; else { const n = core.parseAmount(m); if (!(n >= 0 && n <= 15)) bad('De gemeentebelasting ligt tussen 0 en 15%.'); s.muni = n; } }
+    if (b.socCharged !== undefined) { const y = core.isoToday().slice(0, 4), n = core.round(core.parseAmount(b.socCharged) || 0); s.socCharged = { ...(s.socCharged || {}) }; if (n > 0) s.socCharged[y] = n; else delete s.socCharged[y]; }
+    if (b.plan && typeof b.plan === 'object') { const n = (x) => Math.max(0, Math.min(1e7, core.round(Number(x) || 0))); s.plan = { year: /^\d{4}$/.test(String(b.plan.year)) ? String(b.plan.year) : core.isoToday().slice(0, 4), rNext: n(b.plan.rNext), kNext: n(b.plan.kNext), open: n(b.plan.open), payOpen: !!b.plan.payOpen }; }
     if (b.dueDays !== undefined) s.dueDays = Math.max(0, Math.min(90, parseInt(b.dueDays) || 0));
     if (b.nextNumber !== undefined && str(b.nextNumber)) { const m = /^(\d{4})-(\d{1,5})$/.exec(str(b.nextNumber)); if (!m) bad('Schrijf het factuurnummer zoals 2026-005.'); (s.numberStart ||= {})[m[1]] = Number(m[2]); }
   },
