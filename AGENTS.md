@@ -15,7 +15,7 @@ You are helping a person run their bookkeeping with **Open Boekhouding**, a smal
 4. **Don't touch the person's own documents.** Copy files into the app through the API (`upload`, `intake`, or the `Drop invoices here/` folder). Never move or rename their originals.
 5. **When the server is running, change data only through the API.** Edit `Data/data.json` by hand only when the server is stopped (`GET /api/ping` fails), and make a copy first.
 6. **If you're not sure, don't do it. Ask.** Bookkeeping mistakes are expensive. "I don't know which invoice this payment belongs to" is a good answer.
-7. Tax figures in the app are estimates. Say so when you quote them.
+7. Tax figures in the app are estimates. Say so when you quote them. The amounts per year live in `RULES` in `App/public/tax.mjs`, with their sources in `SOURCES`.
 
 ## Running it
 
@@ -39,7 +39,8 @@ Environment variables (all optional):
 
 ```
 App/server.mjs          HTTP server + all actions (the API)
-App/public/core.mjs     Pure logic shared by server and browser: totals, quarters, tax estimates, legal checks, categories
+App/public/core.mjs     Pure logic shared by server and browser: totals, quarters, legal checks, categories
+App/public/tax.mjs      Tax, social contribution and VAT estimates. Amounts per year in RULES: update them every January
 App/public/app.mjs      The whole UI (Dutch)
 App/lib/auto.mjs        Auto-matching bank payments to invoices/expenses
 App/lib/bank.mjs        Bank CSV parser + Ponto client
@@ -65,7 +66,7 @@ Everything is on `http://127.0.0.1:4817`.
 
 | Action | Body | What it does |
 |---|---|---|
-| `settings` | company, name, street, zip, city, vat, email, phone, web, iban, dueDays, vatNote, nextNumber, taxStatus (`primo`/`normal`/`student`), otherWage, vatLimit | Business details |
+| `settings` | company, name, street, zip, city, vat, email, phone, web, iban, dueDays, vatNote, nextNumber, taxStatus (`primo`/`normal`/`student`), startDate, otherWage, muni (%), socCharged (this year), vatLimit, plan `{year, rNext, kNext, open, payOpen}` | Business details and tax profile |
 | `client` | kind (`be`/`eu`/`private`/`world`), name, street, zip, city, country, vat, email, … (+ `id` to edit) | Create or edit a client |
 | `client-delete` | id | |
 | `invoice` | clientId, date, due, served?, lines `[{desc, detail?, qty, price}]`, note?, final (bool), id? | Draft (`final:false`) or final invoice. Final checks the legal requirements first. |

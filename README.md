@@ -44,7 +44,7 @@ These folders are in `.gitignore`, so your own data is never pushed to GitHub.
 
 1. **Your business.** Go to Instellingen and fill in your company name, name, address, VAT number (KBO), e-mail and IBAN. These details go on your invoices.
 2. **Your logo (optional).** Put `logo.png` in the `Data/` folder. It shows in the app and on your PDF invoices. A `logo.svg` works in the app only. Without a logo, your initials are used.
-3. **Your tax profile.** Pick your statute (starter / main occupation / student), any other wage income, and your VAT limit (default €25,000, lower if you started mid-year). The Belastingen page uses these for its estimates.
+3. **Your tax profile.** Pick your statute (starter / main occupation / student), the date you started as self-employed, any other wage income and your municipal tax rate (gemeentebelasting, default 7%). If your social insurance fund told you what it charges you this year, fill that in too. The VAT limit is calculated from your start date, unless you fill in your own. The Belastingen page uses all of this for its estimates.
 4. **Peppol and bank.** Optional, see below.
 
 It's built for businesses under the **small business VAT exemption** (*bijzondere vrijstellingsregeling kleine ondernemingen*). Invoices carry no VAT, with the legal sentence. EU business clients get the reverse-charge note (art. 196 VAT Directive).
@@ -59,7 +59,13 @@ It's built for businesses under the **small business VAT exemption** (*bijzonder
   - Credit notes, and how fast each client pays.
 - **Uitgaven (expenses):** every bank payment out lands in *Te controleren* (to check). You mark it **Z** (business) or **P** (private) and attach the receipt.
 - **Klanten (clients):** Belgian, EU, private and non-EU clients. VAT numbers are checked against VIES.
-- **Belastingen (taxes):** estimates of social contributions and income tax, a "what if I earn more" calculator, quarterly EU listings, and CSV exports for an accountant.
+- **Belastingen (taxes):**
+  - How much you can still invoice this year before your social contributions go up, before you pay income tax, and before you hit the VAT limit. The same three numbers are on the dashboard.
+  - Your year line by line: revenue, costs (fixed 30% or your real costs, whichever is higher), net income, tax brackets, contributions and what you keep.
+  - Social contributions per quarter, a warning with a ready-made e-mail to your fund when you go above what it charges, and what to ask for next year.
+  - A "this year or next year?" calculator that shows the cheapest way to split an amount over two years.
+  - Quarterly EU listings, CSV exports for an accountant, and the source of every number.
+- **Hide amounts:** the eye button at the top (or the H key) shows every amount as `€ ****`, for when someone is looking at your screen.
 - **Taken (to-dos):** deadlines for VAT listings and returns.
 
 ### The golden rule: the bank is the source of truth
