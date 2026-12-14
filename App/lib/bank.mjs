@@ -67,10 +67,10 @@ async function get(sec, url, opt = {}) {
   const look = /^\/accounts(\/[\w-]+\/transactions)?$/.test(u.pathname) && !opt.method, fresh = u.pathname === '/synchronizations' && opt.method === 'POST';
   if (!look && !fresh) throw new Error('Niet toegestaan: de app kan je rekening alleen lezen.');
   const r = await fetch(u, { ...opt, signal: AbortSignal.timeout(30000), headers: { Authorization: 'Bearer ' + await token(sec), Accept: 'application/vnd.api+json', ...(opt.body ? { 'Content-Type': 'application/vnd.api+json' } : {}) } });
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Ponto weigerde dit. Vernieuw de KBC-koppeling in Ponto.' : `Ponto antwoordde met fout ${r.status}.`); return r.json();
+  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Ponto weigerde dit. Vernieuw de koppeling met je bank in Ponto.' : `Ponto antwoordde met fout ${r.status}.`); return r.json();
 }
-export async function pontoSync(sec, known = new Set(), since = '2026-07-01') {
-  const acc = (await get(sec, '/accounts')).data || []; if (!acc.length) throw new Error('Ponto heeft nog geen rekening voor deze integratie. Vink je KBC-rekening aan in de integratie.');
+export async function pontoSync(sec, known = new Set(), since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)) {
+  const acc = (await get(sec, '/accounts')).data || []; if (!acc.length) throw new Error('Ponto heeft nog geen rekening voor deze integratie. Vink je bankrekening aan in de integratie.');
   const out = [], accounts = [];
   for (const a of acc) {
     await get(sec, '/synchronizations', { method: 'POST', body: JSON.stringify({ data: { type: 'synchronization', attributes: { resourceType: 'account', resourceId: a.id, subtype: 'accountTransactions' } } }) }).catch(() => {});
